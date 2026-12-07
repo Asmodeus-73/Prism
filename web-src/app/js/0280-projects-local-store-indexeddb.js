@@ -2,6 +2,8 @@
 const uid8=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const DEVICE=(()=>{try{let d=localStorage.getItem('rv-device');if(!d){d=uid8();localStorage.setItem('rv-device',d)}return d}catch(e){return uid8()}})();
 const b64enc=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},b64dec=t=>{try{const s=atob(t),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u}catch(e){return null}};
+/* aucune préférence enregistrée au lancement : première ouverture de Prism sur cet appareil (1190 s'en sert) */
+const PREF_NEW=(()=>{try{return !localStorage.getItem('rv-prefs')}catch(e){return false}})();
 const PREF=(()=>{let p={};try{p=JSON.parse(localStorage.getItem('rv-prefs')||'{}')}catch(e){}return{get:(k,d)=>k in p?p[k]:d,set:(k,v)=>{p[k]=v;try{localStorage.setItem('rv-prefs',JSON.stringify(p))}catch(e){}}}})();
 const IDB={_db:null,
   open(){if(this._db)return this._db;this._db=new Promise((res,rej)=>{let r;try{r=indexedDB.open('revelateur',1)}catch(e){rej(e);return}
