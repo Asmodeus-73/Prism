@@ -849,6 +849,42 @@ await test('finitions : zoom en douceur, trait des onglets, groupes (Alt / Ctrl 
   const r=await ev(()=>({v:AL().dev.exposure,sl:S.sliding}));const h1=await ev(()=>S.history.length);
   if(!(r.v>0)||r.sl||h1!==h0+1)throw new Error('glisser sur le nom : '+JSON.stringify({r,h0,h1}));
   await lab.dblclick();if(await ev(()=>AL().dev.exposure)!==0)throw new Error('double-clic sur le nom : pas remis à zéro')});
+await test('manette : pointeur, clic maintenu (pinceau, curseur), croix, annuler, outils, zoom, menus',async()=>{await fresh();await sample();
+  /* une manette simulée : l'API Gamepad lit cet objet à chaque image */
+  await ev(()=>{const pad={index:0,id:'Manette de test (STANDARD GAMEPAD)',mapping:'standard',connected:true,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};window.__pad=pad;
+    navigator.getGamepads=()=>[pad];window.__set=(axes,btns)=>{pad.axes=axes||[0,0,0,0];pad.buttons.forEach((b,i)=>{const v=btns&&btns[i]||0;b.value=v;b.pressed=v>0.5})};dispatchEvent(new Event('gamepadconnected'))});
+  const set=(axes,btns)=>ev(([a,b])=>__set(a,b),[axes,btns]);const wait=ms=>page.waitForTimeout(ms);
+  const tap=async i=>{await set(null,{[i]:1});await wait(60);await set(null,{});await wait(60)};
+  const at=(x,y)=>ev(([x,y])=>{MANETTE.x=x;MANETTE.y=y},[x,y]);
+  /* stick gauche : le pointeur apparaît et se déplace */
+  await at(400,400);await set([0.9,0,0,0]);await wait(200);await set();await wait(50);
+  const c=await ev(()=>({x:MANETTE.x,shown:!document.querySelector('.gp-cursor').hidden}));if(!(c.shown&&c.x>480))throw new Error('pointeur '+JSON.stringify(c));
+  /* A maintenu sur la photo avec le pinceau : un trait, puis X l'annule */
+  const px=()=>ev(()=>{const c=flatSync(),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let h=0;for(let i=0;i<d.length;i+=7)h=(h*31+d[i])|0;return h});
+  const vb=await page.locator('#view').boundingBox();await ev(()=>{setTool('brush');S.color='#ff0000'});const p0=await px(),h0=await ev(()=>S.history.length);
+  await at(vb.x+vb.width*0.4,vb.y+vb.height*0.45);await set([0.0001,0,0,0]);await wait(40);await set(null,{0:1});await wait(60);await set([0.8,0,0,0],{0:1});await wait(250);await set(null,{});await wait(150);
+  const p1=await px();if(p1===p0)throw new Error('le trait à la manette n’a rien changé');
+  await tap(2);await wait(100);if(await px()!==p0)throw new Error('X n’a pas annulé le trait');
+  /* RB : outil suivant */
+  const t0=await ev(()=>S.tool);await tap(5);const t1=await ev(()=>S.tool);if(t1===t0)throw new Error('RB : même outil '+t0);
+  /* RT : zoom avant */
+  const z0=await ev(()=>S.zoom);await set(null,{7:1});await wait(250);await set();await wait(50);if(!(await ev(()=>S.zoom)>z0*1.1))throw new Error('RT : pas de zoom');
+  await tap(10);/* clic stick gauche : photo entière */if(!(await ev(()=>S.fitted)))throw new Error('L3 : photo non ajustée');
+  /* A maintenu sur un curseur de réglage : la valeur suit le pointeur, une seule étape d'historique */
+  const sl=page.locator('#pane-develop .row[data-k="exposure"] input[type=range]');await sl.scrollIntoViewIfNeeded();const sb=await sl.boundingBox();const hs=await ev(()=>S.hi);
+  await at(sb.x+sb.width/2,sb.y+sb.height/2);await set([0.0001,0,0,0]);await wait(40);await set(null,{0:1});await wait(60);await set([0.5,0,0,0],{0:1});await wait(200);await set(null,{});await wait(200);
+  const e1=await ev(()=>AL().dev.exposure),hs1=await ev(()=>S.hi);if(!(e1>0)||hs1!==hs+1)throw new Error('curseur au pointeur '+JSON.stringify({e1,hs,hs1}));
+  /* croix : le curseur choisi, → l'augmente */
+  await ev(()=>{const i=document.querySelector('#pane-develop .row[data-k="exposure"] input[type=range]');i.focus()});await tap(15);await wait(400);
+  const e2=await ev(()=>({v:AL().dev.exposure,f:document.activeElement.classList.contains('gp-focus')}));if(!(e2.v>e1))throw new Error('croix → '+JSON.stringify({e1,e2}));
+  await tap(13);if(await ev(()=>document.activeElement&&document.activeElement.matches('#pane-develop .row[data-k="exposure"] input')))throw new Error('croix ↓ : le choix n’a pas bougé');
+  /* Menu ouvre la barre de menus, la croix y descend, B ferme */
+  await tap(9);await wait(80);if(!(await ev(()=>MEN.levels.length===1)))throw new Error('Menu : barre fermée');
+  const f0=await ev(()=>document.activeElement.textContent);await tap(13);const f1=await ev(()=>document.activeElement.textContent);if(f0===f1)throw new Error('croix dans le menu');
+  await tap(1);await wait(60);if(await ev(()=>MEN.levels.length))throw new Error('B : menu resté ouvert');
+  /* Aide › Manette de jeu */
+  await ev(()=>gamepadDialog());const rows=await ev(()=>document.querySelectorAll('#scrim .gp-help tr').length);if(rows<10)throw new Error('aide : '+rows+' lignes');
+  await tap(1);await wait(80);if(await ev(()=>!!document.querySelector('#scrim')))throw new Error('B : aide restée ouverte')});
 console.log(results.map(r=>`${r[1]==='ok'?'✓':'✗'} ${r[0]} (${r[2]} ms)${r[3]?'\n    '+r[3].replace(/\n/g,'\n    '):''}`).join('\n'));
 await browser.close();server.close();
 const failed=results.filter(r=>r[1]!=='ok').length;console.log(failed?`${failed} échec(s) sur ${results.length}`:`${results.length} tests réussis`);process.exit(failed?1:0);
