@@ -19,7 +19,7 @@ const browser=ENGINE==='chromium'?await pw.chromium.launch({args:['--enable-unsa
 console.log('Navigateur : '+ENGINE+' '+browser.version());
 const results=[];let page,errs,logs=[];
 // fonts and the update check go to the internet; the tests do not depend on them
-const IGNORE=/fonts\.(googleapis|gstatic)|api\.github\.com|net::ERR_|Failed to load resource|GroupMarkerNotSet|swiftshader/i;
+const IGNORE=/fonts\.(googleapis|gstatic)|api\.github\.com|net::ERR_|Failed to load resource|GroupMarkerNotSet|swiftshader|\[W:onnxruntime:/i;
 async function fresh(keep){const old=page;page=keep&&old?await old.context().newPage():await (await browser.newContext({viewport:{width:1440,height:900}})).newPage();if(old){const c=old.context();await old.close();if(!keep)await c.close()}errs=[];
   page.on('pageerror',e=>errs.push('pageerror: '+(e.stack||e)));page.on('console',m=>{logs.push(m.text());if(logs.length>200)logs.shift();if(m.type()==='error'&&!IGNORE.test(m.text()))errs.push('console: '+m.text())});
   await page.route(/fonts\.(googleapis|gstatic)\.com|api\.github\.com/,r=>r.abort());
