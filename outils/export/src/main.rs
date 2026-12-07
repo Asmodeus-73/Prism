@@ -220,7 +220,7 @@ fn encoder_jpeg(img: &Image, q: u8, exif: Option<&[u8]>) -> Result<Vec<u8>, Stri
     let mut e = jpeg_encoder::Encoder::new(&mut out, q.clamp(1, 100));
     e.set_optimized_huffman_tables(true);
     if let Some(x) = exif {
-        e.add_app_segment(1, x).map_err(|e| e.to_string())?;
+        e.add_app_segment(1, x.to_vec()).map_err(|e| e.to_string())?;
     }
     e.encode(&img.px, img.l as u16, img.h as u16, jpeg_encoder::ColorType::Rgb).map_err(|e| e.to_string())?;
     Ok(out)
