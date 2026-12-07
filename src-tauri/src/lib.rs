@@ -1,4 +1,5 @@
 mod ai;
+mod carte;
 mod crash;
 mod models;
 mod project;
@@ -168,7 +169,9 @@ pub fn run() {
             tether::tether_folder,
             tether::tether_start,
             tether::tether_stop,
-            tether::tether_read
+            tether::tether_read,
+            carte::carte_espace,
+            carte::carte_volume
         ])
         .build(tauri::generate_context!())
         .expect("error while running Prism")

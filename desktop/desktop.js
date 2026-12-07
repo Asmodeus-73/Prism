@@ -286,5 +286,99 @@
     }
   });
 
+  // ---- space left on the memory card a photo was picked from (src-tauri/src/carte.rs) ----
+  // Shown once when photos are picked or dropped from a card, then kept in the status bar
+  // and read again every 20 s, until the card is ejected.
+  const carte = { mount: null, timer: 0, asked: 0 };
+  const en = () => document.documentElement.lang === 'en';
+  const size = (b) => {
+    const go = b >= 1e9;
+    const n = new Intl.NumberFormat(en() ? 'en' : 'fr-FR', { maximumFractionDigits: go && b < 1e11 ? 1 : 0 }).format(b / (go ? 1e9 : 1e6));
+    return n + (en() ? (go ? ' GB' : ' MB') : (go ? ' Go' : ' Mo'));
+  };
+  const carteLong = (v) => en() ? `Free space on “${v.name}”: ${size(v.free)} of ${size(v.total)}` : `Espace libre sur « ${v.name} » : ${size(v.free)} sur ${size(v.total)}`;
+  function carteShow(v) {
+    let el = document.getElementById('stCarte');
+    if (!v) { if (el) el.remove(); return; }
+    if (!el) {
+      const doc = document.getElementById('stDoc');
+      if (!doc) return;
+      el = document.createElement('div');
+      el.id = 'stCarte';
+      el.className = 'st-doc';
+      doc.after(el);
+    }
+    el.textContent = `${v.name} · ${size(v.free)} ${en() ? 'free' : 'libres'}`;
+    el.dataset.tip = carteLong(v);
+    // under 10 % left: the text turns to the warning colour
+    el.style.color = v.free < v.total / 10 ? 'var(--warn)' : '';
+  }
+  function carteWatch(v) {
+    clearInterval(carte.timer);
+    carte.mount = v ? v.mount : null;
+    carteShow(v);
+    if (!v) return;
+    carte.timer = setInterval(async () => {
+      const now = await invoke('carte_volume', { mount: carte.mount }).catch(() => null);
+      if (!now) carteWatch(null);
+      else carteShow(now);
+    }, 20000);
+  }
+  async function cartePicked(list) {
+    const files = [...(list || [])].slice(0, 5).map((f) => ({ name: f.name, size: f.size, modified: f.lastModified || null }));
+    if (!files.length) return;
+    const ask = ++carte.asked;
+    const v = await invoke('carte_espace', { files }).catch(() => null);
+    if (ask !== carte.asked) return; // a newer pick answered first
+    if (!v) return; // not on a card: the last card stays shown while it is plugged in
+    noteToasts();
+    carte.note = { text: carteLong(v), until: Date.now() + 6000 };
+    toast(carte.note.text, 5000);
+    carteWatch(v);
+  }
+  // Opening or importing shows its own message ("Photo ouverte", photos added...): during the
+  // next seconds, the space of the card is added under it instead of being replaced.
+  function noteToasts() {
+    if (carte.wrapped || typeof window.toast !== 'function') return;
+    carte.wrapped = true;
+    const show = window.toast;
+    window.toast = function (msg, ms) {
+      const n = carte.note;
+      const add = n && Date.now() < n.until && msg !== n.text;
+      const r = show.call(this, msg, add ? Math.max(ms || 0, 5000) : ms);
+      const t = document.getElementById('toast');
+      if (add && t) {
+        const line = document.createElement('div');
+        line.style.cssText = 'opacity:.8;font-size:.92em;margin-top:2px';
+        line.textContent = n.text;
+        t.appendChild(line);
+      }
+      return r;
+    };
+  }
+  // Many pickers are inputs made on the fly and never added to the page: their change event
+  // does not reach the document, so each file input is watched when it opens.
+  // Capture phase: the files are read before the page's own handler empties the input.
+  const watched = new WeakSet(), done = new WeakSet();
+  const onChange = (e) => {
+    const t = e.target;
+    if (done.has(e) || !(t instanceof HTMLInputElement) || t.type !== 'file' || !t.files || !t.files.length) return;
+    done.add(e);
+    cartePicked(t.files);
+  };
+  document.addEventListener('change', onChange, true);
+  const watch = (t) => {
+    if (watched.has(t)) return;
+    watched.add(t);
+    t.addEventListener('change', onChange, true);
+  };
+  const click = HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click = function () {
+    if (this.type === 'file') watch(this);
+    return click.apply(this, arguments);
+  };
+  document.addEventListener('click', (e) => { if (e.target instanceof HTMLInputElement && e.target.type === 'file') watch(e.target); }, true);
+  document.addEventListener('drop', (e) => { if (e.dataTransfer && e.dataTransfer.files.length) cartePicked(e.dataTransfer.files); }, true);
+
   window.PRISM_DESKTOP = { invoke, syncDialog, checkUpdate };
 })();

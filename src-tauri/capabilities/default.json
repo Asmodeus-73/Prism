@@ -45,6 +45,8 @@
     "allow-tether-folder",
     "allow-tether-start",
     "allow-tether-stop",
-    "allow-tether-read"
+    "allow-tether-read",
+    "allow-carte-espace",
+    "allow-carte-volume"
   ]
 }

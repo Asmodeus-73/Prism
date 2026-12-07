@@ -93,6 +93,7 @@ fn main() {
         total_octets as f64 / 1e9,
         a.destinations.len()
     );
+    espace(&a, total_octets);
 
     let debut = Instant::now();
     let (tx_res, rx_res) = mpsc::channel::<Resultat>();
@@ -116,6 +117,32 @@ fn main() {
     let duree = debut.elapsed();
     let resultats: Vec<Resultat> = rx_res.into_iter().collect();
     bilan(&a, &fichiers, &resultats, lus, duree);
+}
+
+/// Espace de la carte et des destinations, avant de commencer. Les fichiers déjà présents ne sont pas
+/// recopiés : un manque de place n'est qu'un avertissement.
+fn espace(a: &Args, total_octets: u64) {
+    let disques = sysinfo::Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing().with_storage());
+    let Ok(disques) = disques else { return };
+    // le volume d'un chemin : le point de montage le plus long qui le contient
+    let volume = |p: &Path| {
+        let p = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        disques
+            .iter()
+            .filter(|d| p.starts_with(d.mount_point()))
+            .max_by_key(|d| d.mount_point().as_os_str().len())
+            .map(|d| (d.mount_point().to_path_buf(), d.available_space(), d.total_space()))
+    };
+    let go = |o: u64| o as f64 / 1e9;
+    if let Some((m, libre, total)) = volume(&a.source) {
+        println!("Carte « {} » : {:.1} Go libres sur {:.1} Go.", m.display(), go(libre), go(total));
+    }
+    for d in &a.destinations {
+        if let Some((m, libre, _)) = volume(d) {
+            let manque = if libre < total_octets { " : pas assez de place si tout est nouveau" } else { "" };
+            println!("Destination « {} » : {:.1} Go libres sur « {} »{manque}.", d.display(), go(libre), m.display());
+        }
+    }
 }
 
 /// Lit chaque fichier une fois et le distribue aux destinations. Renvoie les octets lus.
