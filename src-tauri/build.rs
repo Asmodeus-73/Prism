@@ -55,4 +55,6 @@ const COMMANDS: &[&str] = &[
     "tether_start",
     "tether_stop",
     "tether_read",
+    "carte_espace",
+    "carte_volume",
 ];

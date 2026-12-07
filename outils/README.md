@@ -56,6 +56,8 @@ lecture, puis renommée. Rangement par date de prise de vue (`--modele "{AAAA}/{
 ou `--arborescence` pour garder celle de la carte). Un fichier déjà présent et identique n'est pas
 recopié ; un fichier différent du même nom prend un suffixe `-2`. À la fin, l'outil dit en toutes
 lettres si la carte peut être formatée. Les empreintes rejoignent le registre de `prism-scan`.
+Avant la copie, l'outil affiche l'espace libre de la carte et de chaque destination, et prévient
+si une destination manque de place.
 
 ## prism-scan
 

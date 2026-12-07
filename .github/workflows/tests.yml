@@ -158,9 +158,9 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --locked -- -D warnings
 
-      - name: Tests de l'application (chemins piégés, dossier surveillé)
+      - name: Tests de l'application (chemins piégés, dossier surveillé, carte mémoire)
         working-directory: src-tauri
-        run: 'cargo test --locked --lib -- sync:: tether::'
+        run: 'cargo test --locked --lib -- sync:: tether:: carte::'
 
   # The Mac app shows the editor in WebKit (WKWebView), not Chromium: the same tests,
   # in WebKit on a real Mac, catch what only breaks there.
