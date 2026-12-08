@@ -8,7 +8,7 @@ const root=path.join(path.dirname(new URL(import.meta.url).pathname),'..','web')
 const require=createRequire(import.meta.url);
 let pw;try{pw=require('playwright')}catch(e){pw=require(process.env.PLAYWRIGHT_MODULE||'/opt/node22/lib/node_modules/playwright')}
 
-const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.json':'application/json','.css':'text/css','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.woff2':'font/woff2'};
+const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.json':'application/json','.css':'text/css','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.webm':'video/webm','.mp4':'video/mp4','.woff2':'font/woff2'};
 const server=http.createServer((q,r)=>{const u=decodeURIComponent(new URL(q.url,'http://x').pathname),f=path.join(root,u==='/'?'index.html':u);
   if(!f.startsWith(root)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.writeHead(404);r.end();return}
   r.writeHead(200,{'content-type':TYPES[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(r)});
@@ -885,6 +885,23 @@ await test('manette : pointeur, clic maintenu (pinceau, curseur), croix, annuler
   /* Aide › Manette de jeu */
   await ev(()=>gamepadDialog());const rows=await ev(()=>document.querySelectorAll('#scrim .gp-help tr').length);if(rows<10)throw new Error('aide : '+rows+' lignes');
   await tap(1);await wait(80);if(await ev(()=>!!document.querySelector('#scrim')))throw new Error('B : aide restée ouverte')});
+await test('nouveautés : une fois par version, pages, vidéo, Aide › Nouveautés',async()=>{await fresh();
+  /* première ouverture de Prism : rien ne s'affiche, la version est notée */
+  const s0=await ev(()=>[PREF.get('newsSeen',null),PRISM_VERSION]);if(s0[0]!==s0[1])throw new Error('version vue au premier lancement : '+s0);
+  if(await ev(()=>PrismNews.check()))throw new Error('montrée sans mise à jour');
+  /* une mise à jour depuis une version plus ancienne : la fenêtre s'ouvre une fois */
+  const top=await ev(()=>PrismNews.NEWS[0].v);
+  const shown=await ev(v=>{PREF.set('newsSeen','0.9.0');return PrismNews.check({version:v})},top);if(!shown)throw new Error('pas de fenêtre après la mise à jour');
+  const r=await ev(()=>({pages:document.querySelectorAll('#scrim .nw-page').length,vis:[...document.querySelectorAll('#scrim .nw-page')].filter(p=>!p.hidden).length,video:!!document.querySelector('#scrim .nw-page:not([hidden]) video source[src$=".webm"]')}));
+  if(!(r.pages>=1&&r.vis===1&&r.video))throw new Error(JSON.stringify(r));
+  const ok=await page.evaluate(()=>fetch('media/nouveautes/manette.webm').then(async x=>x.ok&&(await x.blob()).size>10000));if(!ok)throw new Error('vidéo absente');
+  await page.keyboard.press('Escape');await page.waitForTimeout(100);if(await ev(()=>!!document.querySelector('#scrim')))await ev(()=>closeDialog());
+  if(await ev(v=>PrismNews.check({version:v}),top))throw new Error('montrée deux fois');
+  if(await ev(()=>PREF.get('newsSeen'))!==top)throw new Error('version non notée');
+  /* le menu Aide la rouvre ; le bouton de la page ouvre l'aide de la manette */
+  const has=await ev(()=>MENU2.help.items().some(x=>x&&x.label==='Nouveautés'));if(!has)throw new Error('absent du menu Aide');
+  await ev(()=>PrismNews.open());await page.waitForSelector('#scrim .nw-act');await page.click('#scrim .nw-act');await page.waitForTimeout(150);
+  if(!(await ev(()=>document.querySelectorAll('#scrim .gp-help tr').length>5)))throw new Error('Voir les boutons : pas d’aide manette');await ev(()=>closeDialog())});
 console.log(results.map(r=>`${r[1]==='ok'?'✓':'✗'} ${r[0]} (${r[2]} ms)${r[3]?'\n    '+r[3].replace(/\n/g,'\n    '):''}`).join('\n'));
 await browser.close();server.close();
 const failed=results.filter(r=>r[1]!=='ok').length;console.log(failed?`${failed} échec(s) sur ${results.length}`:`${results.length} tests réussis`);process.exit(failed?1:0);
