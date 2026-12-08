@@ -9,6 +9,7 @@ socle = { path = "../socle" }
 serde.workspace = true
 clap.workspace = true
 xxhash-rust.workspace = true
+sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
