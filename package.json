@@ -17,9 +17,9 @@
     "test": "node web-src/build.mjs && node web-src/ps/build.mjs --check && node tests/smoke.mjs"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.12.5",
+    "@tauri-apps/cli": "2.13.0",
     "esbuild": "^0.28.2",
     "pako": "^3.0.3",
-    "playwright": "1.65.1"
+    "playwright": "1.65.2"
   }
 }
