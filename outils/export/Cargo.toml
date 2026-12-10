@@ -13,5 +13,5 @@ zune-jpeg.workspace = true
 zune-core = "0.4"
 fast_image_resize = "5"
 jpeg-encoder = { version = "0.7", features = ["simd"] }
-ravif = "0.11"
+ravif = "0.13"
 png = "0.18"
