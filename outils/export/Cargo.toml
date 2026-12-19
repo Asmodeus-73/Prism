@@ -11,7 +11,7 @@ rayon.workspace = true
 clap.workspace = true
 zune-jpeg.workspace = true
 zune-core = "0.4"
-fast_image_resize = "5"
+fast_image_resize = "6"
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 ravif = "0.11"
 png = "0.18"
