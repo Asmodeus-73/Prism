@@ -25,12 +25,20 @@ jobs:
           case "$v" in *-beta*) echo "Bêta : pas de latest.json"; exit 0 ;; esac
           tag="v$v"; mkdir -p upd && cd upd
           gh release download "$tag" -R "$GITHUB_REPOSITORY" -p latest.json -p '*.sig'
+          # tauri-action now writes API links (…/releases/assets/<id>): the list of assets gives each one's file name
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '[.assets[] | {id, name, url: .browser_download_url}]' > assets.json
           node - <<'JS'
           const fs = require('fs');
           const j = JSON.parse(fs.readFileSync('latest.json', 'utf8'));
+          const assets = JSON.parse(fs.readFileSync('assets.json', 'utf8'));
           let changed = 0;
           for (const [k, p] of Object.entries(j.platforms)) {
-            const sig = decodeURIComponent(p.url.split('/').pop()) + '.sig';
+            const last = decodeURIComponent(p.url.split('/').pop());
+            const a = /^\d+$/.test(last) ? assets.find(x => String(x.id) === last) : assets.find(x => x.name === last);
+            if (!a) throw new Error(k + ' : fichier introuvable pour ' + p.url);
+            // a plain download link, the same as before, that needs no particular request header
+            if (p.url !== a.url) { p.url = a.url; changed++; console.log('Lien corrigé : ' + k); }
+            const sig = a.name + '.sig';
             if (!fs.existsSync(sig)) throw new Error(k + ' : ' + sig + ' introuvable');
             const s = fs.readFileSync(sig, 'utf8').trim();
             if (p.signature.trim() !== s) { p.signature = s; changed++; console.log('Corrigé : ' + k); }
