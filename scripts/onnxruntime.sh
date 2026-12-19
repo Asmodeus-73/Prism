@@ -26,7 +26,8 @@ sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 
 fetch() {
   curl -fsSL --retry 3 -o w.whl "$PYPI/$1"
   [ "$(sha w.whl)" = "$2" ] || { echo "SHA-256 inattendu pour $1" >&2; exit 1; }
-  unzip -q -o -j w.whl "$3" -d .
+  # unzip is missing on recent Windows runners: 7-Zip extracts the same file there
+  if command -v unzip >/dev/null; then unzip -q -o -j w.whl "$3" -d .; else 7z e -y -o. w.whl "$3" >/dev/null; fi
   mv "$(basename "$3")" "$4"
   rm w.whl
 }

@@ -134,7 +134,8 @@ jobs:
             if curl -fsSL -o ort.zip "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime.DirectML/$ORT_DML" && curl -fsSL -o dml.zip "https://www.nuget.org/api/v2/package/Microsoft.AI.DirectML/$DML"; then
               echo "$SHA_ORT_DML  ort.zip" | sha256sum -c
               echo "$SHA_DML  dml.zip" | sha256sum -c
-              unzip -q -o ort.zip -d ort && unzip -q -o dml.zip -d dml
+              # the Windows runner no longer has unzip: 7-Zip is there
+              7z x -y -oort ort.zip >/dev/null && 7z x -y -odml dml.zip >/dev/null
               cp ort/runtimes/win-x64/native/onnxruntime.dll ../src-tauri/onnxruntime/
               cp dml/bin/x64-win/DirectML.dll ../src-tauri/onnxruntime/
               echo "ONNX Runtime DirectML $ORT_DML"
