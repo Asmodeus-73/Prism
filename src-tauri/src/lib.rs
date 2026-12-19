@@ -171,7 +171,12 @@ pub fn run() {
             tether::tether_stop,
             tether::tether_read,
             carte::carte_espace,
-            carte::carte_volume
+            carte::carte_volume,
+            carte::cartes_liste,
+            carte::carte_details,
+            carte::carte_lire,
+            carte::carte_ouvrir,
+            carte::carte_ejecter
         ])
         .build(tauri::generate_context!())
         .expect("error while running Prism")

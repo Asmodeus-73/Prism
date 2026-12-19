@@ -22,6 +22,9 @@ pub struct Volume {
     mount: String,
     free: u64,
     total: u64,
+    /// File system (exFAT, FAT32, NTFS, APFS...), empty when unknown.
+    fs: String,
+    read_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -41,7 +44,10 @@ fn removable() -> Vec<Volume> {
             if !d.is_removable() || mount == Path::new("/") || d.total_space() == 0 {
                 continue;
             }
-            out.push(volume(d.name().to_string_lossy().trim(), mount, d.available_space(), d.total_space()));
+            let mut v = volume(d.name().to_string_lossy().trim(), mount, d.available_space(), d.total_space());
+            v.fs = d.file_system().to_string_lossy().trim().to_string();
+            v.read_only = d.is_read_only();
+            out.push(v);
         }
     }
     // Debug builds: a folder that stands in for a card (tests on a computer without a card reader).
@@ -59,7 +65,7 @@ fn volume(name: &str, mount: &Path, free: u64, total: u64) -> Volume {
     } else {
         name.to_string()
     };
-    Volume { name, mount: mount_s, free, total }
+    Volume { name, mount: mount_s, free, total, fs: String::new(), read_only: false }
 }
 
 fn same_file(meta: &std::fs::Metadata, want: &Picked) -> bool {
@@ -128,6 +134,222 @@ pub async fn carte_volume(mount: String) -> Option<Volume> {
         .flatten()
 }
 
+// ---- the memory cards of the library sidebar: list, contents, import, open, eject ----
+
+/// Every removable volume plugged in now.
+#[tauri::command]
+pub async fn cartes_liste() -> Vec<Volume> {
+    tauri::async_runtime::spawn_blocking(removable).await.unwrap_or_default()
+}
+
+const PHOTO_EXT: [&str; 13] = ["jpg", "jpeg", "png", "tif", "tiff", "heic", "heif", "hif", "avif", "webp", "jxl", "bmp", "psd"];
+const RAW_EXT: [&str; 18] = [
+    "dng", "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "ori", "rw2", "pef", "3fr", "iiq", "x3f", "srw",
+];
+const VIDEO_EXT: [&str; 9] = ["mp4", "mov", "mts", "m2ts", "avi", "mxf", "insv", "lrv", "mkv"];
+/// Files listed per card at most; the counts stay exact past it.
+const MAX_LISTED: usize = 50_000;
+
+/// 0 photo, 1 RAW, 2 video, None for anything else.
+fn kind_of(name: &str) -> Option<u8> {
+    let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    let e = ext.as_str();
+    if PHOTO_EXT.contains(&e) {
+        Some(0)
+    } else if RAW_EXT.contains(&e) {
+        Some(1)
+    } else if VIDEO_EXT.contains(&e) {
+        Some(2)
+    } else {
+        None
+    }
+}
+
+fn is_trash(name: &str) -> bool {
+    name == ".Trashes" || name == "$RECYCLE.BIN" || name == "RECYCLER" || name.starts_with(".Trash")
+}
+
+#[derive(Serialize, Debug)]
+pub struct Fichier {
+    /// Path from the root of the card, with / between folders.
+    p: String,
+    s: u64,
+    /// Modification time (the camera writes the shot time), ms since 1970.
+    m: f64,
+    k: u8,
+}
+
+#[derive(Serialize, Debug, Default)]
+pub struct Contenu {
+    files: Vec<Fichier>,
+    /// Counts and sizes per kind (photo, RAW, video), exact even past MAX_LISTED.
+    count: [u64; 3],
+    bytes: [u64; 3],
+    other_files: u64,
+    other_bytes: u64,
+    /// Files the system moved to the card's own trash: they still take space.
+    trash_files: u64,
+    trash_bytes: u64,
+    dcim: bool,
+    /// The walk stopped at MAX_ENTRIES: the numbers cover part of the card.
+    partial: bool,
+}
+
+fn scan(root: &Path) -> Contenu {
+    let mut c = Contenu::default();
+    let mut stack: Vec<(PathBuf, String, usize, bool)> = vec![(root.to_path_buf(), String::new(), 0, false)];
+    let mut seen = 0usize;
+    while let Some((dir, rel, depth, trash)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for entry in rd.flatten() {
+            seen += 1;
+            if seen > MAX_ENTRIES {
+                c.partial = true;
+                return c;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_dir() {
+                if name == "System Volume Information" || depth >= MAX_DEPTH {
+                    continue;
+                }
+                let in_trash = trash || (depth == 0 && is_trash(&name));
+                if depth == 0 && name.eq_ignore_ascii_case("DCIM") {
+                    c.dcim = true;
+                }
+                if name.starts_with('.') && !in_trash {
+                    continue;
+                }
+                let r = if rel.is_empty() { name } else { format!("{rel}/{name}") };
+                stack.push((entry.path(), r, depth + 1, in_trash));
+            } else if ft.is_file() {
+                let Ok(meta) = entry.metadata() else { continue };
+                let size = meta.len();
+                if trash {
+                    c.trash_files += 1;
+                    c.trash_bytes += size;
+                    continue;
+                }
+                // ._IMG_0001.JPG: macOS resource forks, not photos
+                match kind_of(&name).filter(|_| !name.starts_with("._")) {
+                    Some(k) => {
+                        c.count[k as usize] += 1;
+                        c.bytes[k as usize] += size;
+                        if c.files.len() < MAX_LISTED {
+                            let m = meta
+                                .modified()
+                                .ok()
+                                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                                .map_or(0.0, |d| d.as_millis() as f64);
+                            let p = if rel.is_empty() { name } else { format!("{rel}/{name}") };
+                            c.files.push(Fichier { p, s: size, m, k });
+                        }
+                    }
+                    None => {
+                        c.other_files += 1;
+                        c.other_bytes += size;
+                    }
+                }
+            }
+        }
+    }
+    c
+}
+
+/// A removable volume plugged in now, by its mount point: no other place can be read through these commands.
+fn plugged(mount: &str) -> Result<Volume, String> {
+    removable().into_iter().find(|v| v.mount == mount).ok_or_else(|| "Carte absente".to_string())
+}
+
+#[derive(Serialize)]
+pub struct Details {
+    volume: Volume,
+    #[serde(flatten)]
+    contenu: Contenu,
+}
+
+/// What a card holds: its photos, RAW and videos with size and date, the rest and its trash.
+#[tauri::command]
+pub async fn carte_details(mount: String) -> Result<Details, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let volume = plugged(&mount)?;
+        let contenu = scan(Path::new(&volume.mount));
+        Ok(Details { volume, contenu })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The bytes of one photo of a card, for the import into the library.
+#[tauri::command]
+pub async fn carte_lire(mount: String, path: String) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let v = plugged(&mount)?;
+        let root = std::fs::canonicalize(&v.mount).map_err(|e| e.to_string())?;
+        let file = std::fs::canonicalize(root.join(&path)).map_err(|e| e.to_string())?;
+        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if !file.starts_with(&root) || !matches!(kind_of(&name), Some(0 | 1)) {
+            return Err("Fichier hors de la carte".to_string());
+        }
+        std::fs::read(&file).map(tauri::ipc::Response::new).map_err(|e| format!("Lecture impossible : {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn command(program: &str) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut c = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flashes
+    }
+    c
+}
+
+/// Windows drive root such as E:\ (the only shape passed to PowerShell).
+fn drive_letter(mount: &str) -> Option<char> {
+    let b = mount.as_bytes();
+    (matches!(b.len(), 2 | 3) && b[0].is_ascii_alphabetic() && b[1] == b':' && (b.len() == 2 || b[2] == b'\\'))
+        .then(|| b[0].to_ascii_uppercase() as char)
+}
+
+/// Shows the card in the Explorer, the Finder or the file manager.
+#[tauri::command]
+pub async fn carte_ouvrir(mount: String) -> Result<(), String> {
+    let v = plugged(&mount)?;
+    let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    command(program).arg(&v.mount).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Ejects the card, so that it can be pulled out without losing files.
+#[tauri::command]
+pub async fn carte_ejecter(mount: String) -> Result<(), String> {
+    let v = plugged(&mount)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let out = if cfg!(windows) {
+            let d = drive_letter(&v.mount).ok_or("Lecteur inconnu")?;
+            command("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command"])
+                .arg(format!("(New-Object -ComObject Shell.Application).Namespace(17).ParseName('{d}:').InvokeVerb('Eject')"))
+                .output()
+        } else if cfg!(target_os = "macos") {
+            command("diskutil").args(["eject", &v.mount]).output()
+        } else {
+            command("gio").args(["mount", "-e", &v.mount]).output()
+        }
+        .map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +377,38 @@ mod tests {
         assert!(!holds(&root, &[p("IMG_0002.CR3", 3, None)]), "hidden folders are skipped");
         assert!(!holds(&root, &[p("img_0001.cr3", 5, None)]));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn scan_counts_kinds_and_trash() {
+        let root = std::env::temp_dir().join(format!("prism-carte-scan-{}", std::process::id()));
+        let dir = root.join("DCIM").join("100MSDCF");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(root.join("PRIVATE").join("M4ROOT")).unwrap();
+        std::fs::create_dir_all(root.join(".Trashes").join("501")).unwrap();
+        std::fs::write(dir.join("DSC00001.ARW"), b"123456").unwrap();
+        std::fs::write(dir.join("DSC00001.JPG"), b"123").unwrap();
+        std::fs::write(dir.join("._DSC00001.JPG"), b"1").unwrap();
+        std::fs::write(root.join("PRIVATE").join("M4ROOT").join("C0001.MP4"), b"1234567890").unwrap();
+        std::fs::write(root.join("PRIVATE").join("STATUS.BIN"), b"12").unwrap();
+        std::fs::write(root.join(".Trashes").join("501").join("DSC00000.JPG"), b"1234").unwrap();
+        let c = scan(&root);
+        assert!(c.dcim && !c.partial);
+        assert_eq!(c.count, [1, 1, 1]);
+        assert_eq!(c.bytes, [3, 6, 10]);
+        assert_eq!((c.other_files, c.other_bytes), (2, 3), "STATUS.BIN and the resource fork");
+        assert_eq!((c.trash_files, c.trash_bytes), (1, 4));
+        assert!(c.files.iter().any(|f| f.p == "DCIM/100MSDCF/DSC00001.ARW" && f.k == 1));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn drive_letters_only() {
+        assert_eq!(drive_letter("E:\\"), Some('E'));
+        assert_eq!(drive_letter("f:"), Some('F'));
+        assert_eq!(drive_letter("E:\\x"), None);
+        assert_eq!(drive_letter("/Volumes/EOS_DIGITAL"), None);
+        assert_eq!(drive_letter("E:');x"), None);
     }
 
     #[test]

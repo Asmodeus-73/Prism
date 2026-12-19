@@ -47,6 +47,11 @@
     "allow-tether-stop",
     "allow-tether-read",
     "allow-carte-espace",
-    "allow-carte-volume"
+    "allow-carte-volume",
+    "allow-cartes-liste",
+    "allow-carte-details",
+    "allow-carte-lire",
+    "allow-carte-ouvrir",
+    "allow-carte-ejecter"
   ]
 }

@@ -902,6 +902,37 @@ await test('nouveautés : une fois par version, pages, vidéo, Aide › Nouveaut
   const has=await ev(()=>MENU2.help.items().some(x=>x&&x.label==='Nouveautés'));if(!has)throw new Error('absent du menu Aide');
   await ev(()=>PrismNews.open());await page.waitForSelector('#scrim .nw-act');await page.click('#scrim .nw-act');await page.waitForTimeout(150);
   if(!(await ev(()=>document.querySelectorAll('#scrim .gp-help tr').length>5)))throw new Error('Voir les boutons : pas d’aide manette');await ev(()=>closeDialog())});
+await test('cartes mémoire : barre latérale, fiche, choix des jours, import, éjection',async()=>{await fresh();
+  /* une carte simulée : l'app de bureau répond par src-tauri/src/carte.rs */
+  const jpg=[...fs.readFileSync(path.join(root,'..','tests','fixtures','portrait-astronaute.jpg'))];
+  await ev(jpg=>{const day=864e5,t0=new Date(2026,11,1,10).getTime(),files=[];
+    for(let d=0;d<3;d++)for(let i=0;i<4;i++){const n=files.length,m=t0+d*day+i*6e4;if(d<2)files.push({p:`DCIM/100CANON/IMG_${n}.CR3`,s:3e7,m,k:1});files.push({p:`DCIM/100CANON/IMG_${n}.JPG`,s:9e6+n,m,k:0})}
+    files.push({p:'PRIVATE/M4ROOT/CLIP/C0001.MP4',s:1e9,m:t0,k:2});
+    window.__cards=[{name:'EOS_DIGITAL',mount:'E:\\',free:4e9,total:64e9,fs:'exFAT',read_only:false}];window.__read=[];
+    window.PRISM_DESKTOP={invoke:async(c,a)=>{if(c==='cartes_liste')return window.__cards;
+      if(c==='carte_details')return{volume:window.__cards[0],files,count:[12,8,1],bytes:[108e6,24e7,1e9],other_files:0,other_bytes:0,trash_files:2,trash_bytes:5e7,dcim:true,partial:false};
+      if(c==='carte_lire'){window.__read.push(a.path);const u=new Uint8Array(jpg.length+16);u.set(jpg);u.set(new TextEncoder().encode(a.path.slice(-16)),jpg.length);return u.buffer}
+      if(c==='carte_ejecter'){window.__cards=[];return null}throw new Error(c)}}},jpg);
+  await ev(()=>openLibrary());await page.waitForSelector('#lbSide [data-carte]');
+  const side=await ev(()=>{const b=document.querySelector('#lbSide [data-carte]');return{txt:b.textContent,low:b.classList.contains('low')}});
+  if(!/EOS_DIGITAL/.test(side.txt)||!side.low)throw new Error('barre latérale : '+JSON.stringify(side));
+  await page.click('#lbSide [data-carte]');await page.waitForSelector('#scrim .cm-tiles');
+  const f=await ev(()=>({days:document.querySelectorAll('#scrim .cm-day').length,brand:document.querySelector('#scrim .cm-chips')?.textContent,trash:!!document.querySelector('#scrim .cm-warn'),btn:document.querySelector('#scrim .foot .btn.primary').textContent}));
+  if(f.days!==3||!/Canon/.test(f.brand)||!f.trash||!/12 photos/.test(f.btn))throw new Error('fiche : '+JSON.stringify(f));
+  /* un seul jour (celui sans RAW : la photo simulée est un JPEG) */
+  await page.click('#scrim .cm-day >> nth=2');
+  const b2=await ev(()=>document.querySelector('#scrim .foot .btn.primary').textContent);if(!/4 photos/.test(b2))throw new Error('un seul jour : '+b2);
+  await page.click('#scrim .foot .btn.primary');
+  await page.waitForFunction(()=>window.__read.length===4&&!document.querySelector('#busy:not([hidden])'),null,{timeout:60000});await page.waitForTimeout(800);
+  const imp=await ev(()=>({items:LIB.items.length,seen:Object.values(PREF.get('cartesVues',{}))[0]?.length}));
+  if(imp.items!==4||imp.seen!==4)throw new Error('import : '+JSON.stringify(imp));
+  /* rouverte : « Seulement les nouvelles » est coché et saute celles déjà importées */
+  if(!(await ev(()=>LIB.open)))await ev(()=>openLibrary());
+  await page.click('#lbSide [data-carte]');await page.waitForSelector('#cmNew');
+  const again=await ev(()=>({on:document.querySelector('#cmNew').checked,btn:document.querySelector('#scrim .foot .btn.primary').textContent}));
+  if(!again.on||/12 photos/.test(again.btn))throw new Error('nouvelles seulement : '+JSON.stringify(again));
+  await page.click('#scrim .foot .btn >> text=Éjecter');await page.waitForFunction(()=>!document.querySelector('#lbSide [data-carte]'),null,{timeout:8000});
+  await ev(()=>{delete window.PRISM_DESKTOP;closeDialog()})});
 console.log(results.map(r=>`${r[1]==='ok'?'✓':'✗'} ${r[0]} (${r[2]} ms)${r[3]?'\n    '+r[3].replace(/\n/g,'\n    '):''}`).join('\n'));
 await browser.close();server.close();
 const failed=results.filter(r=>r[1]!=='ok').length;console.log(failed?`${failed} échec(s) sur ${results.length}`:`${results.length} tests réussis`);process.exit(failed?1:0);

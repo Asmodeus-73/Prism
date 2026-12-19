@@ -14,12 +14,19 @@ function cardIllustration(){const free=en()?'24.6 GB free':'24,6 Go libres';
   return `<div class="nw-ill nw-sd" aria-hidden="true">
     <svg class="nw-card" viewBox="0 0 64 80"><path d="M14 4h30l16 16v52a4 4 0 01-4 4H14a4 4 0 01-4-4V8a4 4 0 014-4z"/><path d="M22 4v14M30 4v14M38 4v14M46 8v10" class="nw-pins"/><text x="35" y="58" text-anchor="middle">SD</text></svg>
     <div class="nw-bar"><span>lac.jpg · 4000 × 3000 px</span><span class="nw-chip">EOS_DIGITAL · ${free}</span><span class="nw-v">Prism</span></div></div>`}
+async function hasCartes(){const T=window.__TAURI__;if(!T||!T.core||!T.core.invoke)return false;
+  try{await T.core.invoke('cartes_liste');return true}catch(e){return false}}
+function cardsIllustration(){const L=en()?['Memory cards','Catalogue','All photos','Last 7 days','28.4 GB']:['Cartes mémoire','Catalogue','Toutes les photos','Importées ces 7 jours','28,4 Go'];
+  return `<div class="nw-ill nw-cartes" aria-hidden="true"><div class="nw-side"><b>${L[0]}</b><span class="nw-cd">EOS_DIGITAL<small>${L[4]}</small><i></i></span><b>${L[1]}</b><span>${L[2]}</span><span>${L[3]}</span></div>
+    <div class="nw-grid">${'<i></i>'.repeat(8)}</div></div>`}
 const NEWS=[
   {v:'1.0.4',items:[
     {t:'Manette de jeu',d:'Une manette Xbox, PlayStation ou Switch Pro pilote Prism. Le stick gauche déplace un pointeur, A clique. A maintenu peint ou glisse un curseur ; LB et RB changent d’outil.',
       video:'manette',act:{label:'Voir les boutons',fn:()=>window.gamepadDialog&&gamepadDialog()}},
     {t:'Espace libre de la carte mémoire',d:'Une photo ouverte depuis une carte SD affiche l’espace qui reste sur la carte. L’indication reste dans la barre d’état tant que la carte est branchée.',
-      html:cardIllustration,when:hasCarte}]}];
+      html:cardIllustration,when:hasCarte},
+    {t:'Cartes mémoire dans la photothèque',d:'Les cartes SD et disques externes branchés apparaissent en haut de la barre latérale de la photothèque. Un clic ouvre leur fiche : espace par type de fichier, photos qui tiennent encore, appareils, jours de prise de vue. On y importe tout, les nouvelles ou certains jours, puis on éjecte la carte.',
+      html:cardsIllustration,when:hasCartes}]}];
 
 const num=v=>String(v||'0').split(/[.+-]/).slice(0,3).map(n=>parseInt(n,10)||0);
 const cmp=(a,b)=>{const x=num(a),y=num(b);for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]-y[i];return 0};

@@ -57,4 +57,9 @@ const COMMANDS: &[&str] = &[
     "tether_read",
     "carte_espace",
     "carte_volume",
+    "cartes_liste",
+    "carte_details",
+    "carte_lire",
+    "carte_ouvrir",
+    "carte_ejecter",
 ];
