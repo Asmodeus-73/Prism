@@ -229,7 +229,7 @@ function prefsPop(anchor){$('#cmxPrefs')?.remove();const p=P(),pop=document.crea
     if(k==='hq'){thumbCache.forEach(c=>{if(c.lq)c.stale=1})}if(['pairs','names','badges','fill','hq'].includes(k)){X.sel.clear();mountUI()}});
   pop.querySelector('[data-reset]').onclick=()=>{PREF.set('explorateur',{});pop.remove();mountUI()};
   pop.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'){pop.remove();anchor.focus()}});
-  setTimeout(()=>{const off=e=>{if(!pop.contains(e.target)&&e.target!==anchor){pop.remove();document.removeEventListener('pointerdown',off,true)}};document.addEventListener('pointerdown',off,true)});
+  setTimeout(()=>{const off=e=>{if(!pop.contains(e.target)&&!anchor.contains(e.target)){pop.remove();document.removeEventListener('pointerdown',off,true)}};document.addEventListener('pointerdown',off,true)});
   pop.querySelector('input,select').focus()}
 
 /* ---------------- import ---------------- */

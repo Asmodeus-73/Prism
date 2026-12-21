@@ -912,7 +912,10 @@ await test('cartes mémoire : barre latérale, fiche, choix des jours, import, �
     window.PRISM_DESKTOP={invoke:async(c,a)=>{if(c==='cartes_liste')return window.__cards;
       if(c==='carte_details')return{volume:window.__cards[0],files,count:[12,8,1],bytes:[108e6,24e7,1e9],other_files:0,other_bytes:0,trash_files:2,trash_bytes:5e7,dcim:true,partial:false};
       if(c==='carte_lire'){window.__read.push(a.path);const u=new Uint8Array(jpg.length+16);u.set(jpg);u.set(new TextEncoder().encode(a.path.slice(-16)),jpg.length);return u.buffer}
+      /* l'explorateur (ouvert par le clic sur la carte) lit le début des fichiers pour ses vignettes */
+      if(c==='carte_plage')return new Uint8Array(jpg).slice(a.start,a.start+a.len).buffer;
       if(c==='carte_ejecter'){window.__cards=[];return null}throw new Error(c)}}},jpg);
+  await ev(()=>PREF.set('explorateur',{hq:false}));
   await ev(()=>openLibrary());await page.waitForSelector('#lbSide [data-carte]');
   const side=await ev(()=>{const b=document.querySelector('#lbSide [data-carte]');return{txt:b.textContent,low:b.classList.contains('low')}});
   if(!/EOS_DIGITAL/.test(side.txt)||!side.low)throw new Error('barre latérale : '+JSON.stringify(side));
@@ -922,7 +925,7 @@ await test('cartes mémoire : barre latérale, fiche, choix des jours, import, �
   /* un seul jour (celui sans RAW : la photo simulée est un JPEG) */
   await page.click('#scrim .cm-day >> nth=2');
   const b2=await ev(()=>document.querySelector('#scrim .foot .btn.primary').textContent);if(!/4 photos/.test(b2))throw new Error('un seul jour : '+b2);
-  await page.click('#scrim .foot .btn.primary');
+  await ev(()=>{window.__read=[]});await page.click('#scrim .foot .btn.primary');
   await page.waitForFunction(()=>window.__read.length===4&&!document.querySelector('#busy:not([hidden])'),null,{timeout:60000});await page.waitForTimeout(800);
   const imp=await ev(()=>({items:LIB.items.length,seen:Object.values(PREF.get('cartesVues',{}))[0]?.length}));
   if(imp.items!==4||imp.seen!==4)throw new Error('import : '+JSON.stringify(imp));

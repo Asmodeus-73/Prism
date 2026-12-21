@@ -19,15 +19,10 @@ async function hasCartes(){const T=window.__TAURI__;if(!T||!T.core||!T.core.invo
 function cardsIllustration(){const L=en()?['Memory cards','Catalogue','All photos','Last 7 days','28.4 GB']:['Cartes mémoire','Catalogue','Toutes les photos','Importées ces 7 jours','28,4 Go'];
   return `<div class="nw-ill nw-cartes" aria-hidden="true"><div class="nw-side"><b>${L[0]}</b><span class="nw-cd">EOS_DIGITAL<small>${L[4]}</small><i></i></span><b>${L[1]}</b><span>${L[2]}</span><span>${L[3]}</span></div>
     <div class="nw-grid">${'<i></i>'.repeat(8)}</div></div>`}
-/* l'explorateur : une carte ou un dossier parcouru sans import, et sa visionneuse */
-function explorerIllustration(){const L=en()?['Memory cards','Browse a folder…','Thursday 18 December','RAW+JPEG']:['Cartes mémoire','Parcourir un dossier…','Jeudi 18 décembre','RAW+JPEG'];
-  return `<div class="nw-ill nw-cartes nw-expl" aria-hidden="true"><div class="nw-side"><b>${L[0]}</b><span class="nw-cd">EOS_DIGITAL<small>24,6 Go</small><i></i></span><span>${L[1]}</span></div>
-    <div class="nw-ex"><div class="nw-ex-h">${L[2]}</div><div class="nw-grid">${'<i></i>'.repeat(7)}<i class="nw-sel"><em>${L[3]}</em></i></div>
-      <div class="nw-view"><span class="nw-z">100 %</span><div class="nw-pic"></div><div class="nw-film">${'<i></i>'.repeat(9)}</div></div></div></div>`}
 const NEWS=[
   {v:'1.0.5',items:[
     {t:'Explorateur de photos',d:en()?'Click a memory card in the library to browse it without importing: thumbnails read from the RAW files, days and folders, a viewer with zoom, 100%, filmstrip, shooting details and histogram. In a browser, “Browse a folder…” opens a card or any folder. The settings button changes the grid and the viewer.':'Un clic sur une carte mémoire, dans la photothèque, la parcourt sans rien importer : vignettes tirées des RAW, jours et dossiers, visionneuse avec zoom, 100 %, pellicule, infos de prise de vue et histogramme. Dans le navigateur, « Parcourir un dossier… » ouvre une carte ou un dossier. Le bouton des réglages change la grille et la visionneuse.',
-      html:explorerIllustration}]},
+      video:'explorateur'}]},
   {v:'1.0.4',items:[
     {t:'Manette de jeu',d:'Une manette Xbox, PlayStation ou Switch Pro pilote Prism. Le stick gauche déplace un pointeur, A clique. A maintenu peint ou glisse un curseur ; LB et RB changent d’outil.',
       video:'manette',act:{label:'Voir les boutons',fn:()=>window.gamepadDialog&&gamepadDialog()}},
