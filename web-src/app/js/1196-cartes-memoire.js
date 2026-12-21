@@ -40,9 +40,11 @@ function markSeen(v,files){const all=PREF.get('cartesVues',{})||{},k=cardKey(v),
 
 /* ---- barre latérale ---- */
 const ICON='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 2.5h6.5l3 3V16a1.5 1.5 0 01-1.5 1.5H6A1.5 1.5 0 014.5 16V4A1.5 1.5 0 016 2.5z"/><path d="M8 2.5v3M10.5 2.5v3M13 3.5v2"/></svg>';
-function sectionHTML(){if(!CM.list.length)return'';
-  return `<div class="lb-h">${tr('Cartes mémoire','Memory cards')}</div>${CM.list.map(v=>{const low=v.total&&v.free<v.total/10,pc=v.total?Math.round((1-v.free/v.total)*100):0;
-    return `<button class="lb-nav lb-carte${low?' low':''}" data-carte="${esc(v.mount)}" style="--pc:${pc}%" title="${esc(tr(`${v.name} : ${sz(v.free)} libres sur ${sz(v.total)} (${pc} % occupés)`,`${v.name}: ${sz(v.free)} free of ${sz(v.total)} (${pc}% used)`))}"><span>${esc(v.name)}</span><small>${sz(v.free)}</small></button>`}).join('')}`}
+/* les cartes branchées (app de bureau), puis un dossier au choix : une carte lue par le lecteur du navigateur, ou tout autre dossier de photos */
+function sectionHTML(){const cur=window.PrismExplorer&&window.PrismExplorer.current();
+  return `<div class="lb-h">${D()&&CM.list.length?tr('Cartes mémoire','Memory cards'):tr('Cartes et dossiers','Cards and folders')}</div>${CM.list.map(v=>{const low=v.total&&v.free<v.total/10,pc=v.total?Math.round((1-v.free/v.total)*100):0;
+    return `<button class="lb-nav lb-carte${low?' low':''}${cur===v.mount?' on':''}" data-carte="${esc(v.mount)}" style="--pc:${pc}%" title="${esc(tr(`${v.name} : ${sz(v.free)} libres sur ${sz(v.total)} (${pc} % occupés)`,`${v.name}: ${sz(v.free)} free of ${sz(v.total)} (${pc}% used)`))}"><span>${esc(v.name)}</span><small>${sz(v.free)}</small></button>`}).join('')}
+    <button class="lb-nav lb-pick" data-cmx-pick title="${esc(tr('Parcourir les photos d’une carte ou d’un dossier sans les importer','Browse the photos of a card or folder without importing them'))}"><span>${tr('Parcourir un dossier…','Browse a folder…')}</span></button>`}
 const _side=sideHTML;sideHTML=function(){return`<div id="lbCartes">${sectionHTML()}</div>`+_side.apply(this,arguments)};
 async function refresh(){const d=D();if(!d||!(await avail()))return;let list;try{list=await d.invoke('cartes_liste')}catch(e){return}
   list=(list||[]).sort((a,b)=>a.name.localeCompare(b.name));const sig=JSON.stringify(list);if(sig===CM.sig)return;
@@ -51,10 +53,13 @@ async function refresh(){const d=D();if(!d||!(await avail()))return;let list;try
   /* une carte branchée pendant que la photothèque est ouverte : un mot, une fois par branchement */
   if(CM.started)list.filter(v=>!before.has(v.mount)).forEach(v=>toast(tr(`Carte « ${v.name} » détectée : ${sz(v.free)} libres. Touchez-la à gauche pour voir son contenu.`,`Card “${v.name}” detected: ${sz(v.free)} free. Click it on the left to see what it holds.`),5000));
   CM.started=true;
+  window.dispatchEvent(new CustomEvent('prism-cartes',{detail:list}));
   const open=document.querySelector('.cm-dlg');if(open&&!list.some(v=>v.mount===open.dataset.mount)){closeDialog();toast(tr('La carte a été retirée','The card was removed'))}}
 function watch(){clearInterval(CM.timer);CM.timer=setInterval(()=>{if(typeof LIB==='undefined'||!LIB.open){clearInterval(CM.timer);CM.timer=0;CM.started=false;return}if(!document.hidden)refresh()},4000)}
 const _ol=openLibrary;openLibrary=async function(){const r=await _ol.apply(this,arguments);if(await avail()){CM.started=false;await refresh();CM.started=true;watch()}return r};
-document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-carte]');if(!b)return;e.preventDefault();e.stopPropagation();cardDialog(b.dataset.carte)},true);
+/* une carte de la barre latérale s'ouvre dans l'explorateur (1197) ; la fiche reste à un bouton de là */
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-carte]');if(!b)return;e.preventDefault();e.stopPropagation();
+  if(window.PrismExplorer)window.PrismExplorer.openCard(b.dataset.carte);else cardDialog(b.dataset.carte)},true);
 
 /* ---- la fiche de la carte ---- */
 function analyse(det,v){const files=det.files||[],seen=seenSet(v);
@@ -124,7 +129,7 @@ function fill(dl,det){const v=det.volume,a=analyse(det,v),pc=v.total?Math.round(
   const days=$('.cm-days',dl);if(days)days.scrollLeft=days.scrollWidth}
 
 async function eject(v){try{await D().invoke('carte_ejecter',{mount:v.mount})}catch(e){toast(tr('Éjection impossible : ','Could not eject: ')+(String(e&&e.message||e)||tr('la carte est peut-être utilisée par une autre app','another app may be using it')),6000);return}
-  closeDialog();toast(tr(`« ${v.name} » éjectée : vous pouvez la retirer`,`“${v.name}” ejected: you can pull it out`),5000);CM.sig='';setTimeout(refresh,1500)}
+  closeDialog();if(window.PrismExplorer&&window.PrismExplorer.current()===v.mount)window.PrismExplorer.close();toast(tr(`« ${v.name} » éjectée : vous pouvez la retirer`,`“${v.name}” ejected: you can pull it out`),5000);CM.sig='';setTimeout(refresh,1500)}
 
 /* lecture par lots (512 Mo, 40 fichiers) : une carte pleine de RAW ne passe pas en mémoire d'un coup */
 async function importCard(v,list){const d=D(),lots=[];let cur=[],b=0;
@@ -144,11 +149,15 @@ async function importCard(v,list){const d=D(),lots=[];let cur=[],b=0;
   if(bad)toast(tr(`${pl(bad,'photo n’a pas pu être lue','photos n’ont pas pu être lues')} sur la carte`,`${nf(bad)} photo${bad>1?'s':''} could not be read from the card`),6000);
   if(typeof LIB!=='undefined'&&!LIB.open&&list.length>1)openLibrary()}
 
-window.PrismCartes={dialog:cardDialog,refresh,list:()=>CM.list};
+window.PrismCartes={dialog:cardDialog,refresh,list:()=>CM.list,seen:seenSet,fkey,import:importCard,eject};
 
 const st=document.createElement('style');st.textContent=`
 .lb-nav.lb-carte{position:relative;--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 2.5h6.5l3 3V16a1.5 1.5 0 01-1.5 1.5H6A1.5 1.5 0 014.5 16V4A1.5 1.5 0 016 2.5z'/%3E%3Cpath d='M8 2.5v3M10.5 2.5v3M13 3.5v2'/%3E%3C/svg%3E")}
-.lb-carte::after{content:"";position:absolute;left:36px;right:10px;bottom:2px;height:2px;border-radius:1px;background:linear-gradient(90deg,var(--accent) var(--pc),var(--line-2) 0);opacity:.8}
+#lbCartes{display:flex;flex-direction:column;gap:1px}
+#lbCartes .lb-nav{width:100%;min-width:0}#lbCartes .lb-nav span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#lbCartes .lb-nav small{flex:none}
+.lb-carte::after{content:"";position:absolute;left:36px;right:10px;bottom:3px;height:2px;border-radius:1px;background:linear-gradient(90deg,var(--accent) var(--pc),var(--line-2) 0);opacity:.8}
+body:not(.atelier) .lb-carte::after{left:8px;right:8px}
+.lb-nav.lb-pick{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6.5V15a1 1 0 001 1h12a1 1 0 001-1V8a1 1 0 00-1-1h-6L8.5 5H4a1 1 0 00-1 1.5z'/%3E%3C/svg%3E");color:var(--fg-3)}
 .lb-carte.low::after{background:linear-gradient(90deg,var(--warn) var(--pc),var(--line-2) 0)}.lb-carte.low small{color:var(--warn)}
 .cm-head>svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .cm-wait{padding:30px 0;text-align:center;color:var(--fg-2)}
@@ -163,7 +172,7 @@ const st=document.createElement('style');st.textContent=`
 .cm-sec h4{margin:0 0 6px;font-size:13px;font-weight:600}.cm-sec h4 small{font-weight:400}.cm-note{margin:0;font-size:12px}
 .cm-chips{display:flex;flex-wrap:wrap;gap:6px}.cm-chips small{color:var(--fg-2);margin-left:3px}
 .cm-days{display:flex;gap:3px;align-items:flex-end;height:86px;overflow-x:auto;padding-bottom:2px}
-.cm-day{flex:0 0 34px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;gap:3px;border:0;background:none;padding:0;cursor:pointer;color:var(--fg-2)}
+.cm-day{flex:1 0 34px;max-width:64px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;gap:3px;border:0;background:none;padding:0;cursor:pointer;color:var(--fg-2)}
 .cm-day i{display:block;background:var(--accent);opacity:.45;border-radius:4px 4px 1px 1px;min-height:4px;transition:opacity .12s}.cm-day span{font-size:10px;text-align:center;white-space:nowrap}
 .cm-day:hover i{opacity:.7}.cm-day[aria-pressed="true"] i{opacity:1}.cm-day[aria-pressed="true"] span{color:var(--fg)}
 .cm-fold{display:grid;gap:2px;font-size:12.5px}.cm-fold>div{display:grid;grid-template-columns:minmax(0,1fr) auto 70px;gap:10px;padding:3px 0;border-bottom:1px solid var(--line)}.cm-fold>div>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cm-fold b{text-align:right;font-weight:500}

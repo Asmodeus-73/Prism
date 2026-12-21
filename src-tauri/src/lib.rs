@@ -175,6 +175,7 @@ pub fn run() {
             carte::cartes_liste,
             carte::carte_details,
             carte::carte_lire,
+            carte::carte_plage,
             carte::carte_ouvrir,
             carte::carte_ejecter
         ])

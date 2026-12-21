@@ -916,7 +916,7 @@ await test('cartes mémoire : barre latérale, fiche, choix des jours, import, �
   await ev(()=>openLibrary());await page.waitForSelector('#lbSide [data-carte]');
   const side=await ev(()=>{const b=document.querySelector('#lbSide [data-carte]');return{txt:b.textContent,low:b.classList.contains('low')}});
   if(!/EOS_DIGITAL/.test(side.txt)||!side.low)throw new Error('barre latérale : '+JSON.stringify(side));
-  await page.click('#lbSide [data-carte]');await page.waitForSelector('#scrim .cm-tiles');
+  await page.click('#lbSide [data-carte]');await page.click('#cmx [data-x="infos"]');await page.waitForSelector('#scrim .cm-tiles');
   const f=await ev(()=>({days:document.querySelectorAll('#scrim .cm-day').length,brand:document.querySelector('#scrim .cm-chips')?.textContent,trash:!!document.querySelector('#scrim .cm-warn'),btn:document.querySelector('#scrim .foot .btn.primary').textContent}));
   if(f.days!==3||!/Canon/.test(f.brand)||!f.trash||!/12 photos/.test(f.btn))throw new Error('fiche : '+JSON.stringify(f));
   /* un seul jour (celui sans RAW : la photo simulée est un JPEG) */
@@ -928,11 +928,69 @@ await test('cartes mémoire : barre latérale, fiche, choix des jours, import, �
   if(imp.items!==4||imp.seen!==4)throw new Error('import : '+JSON.stringify(imp));
   /* rouverte : « Seulement les nouvelles » est coché et saute celles déjà importées */
   if(!(await ev(()=>LIB.open)))await ev(()=>openLibrary());
-  await page.click('#lbSide [data-carte]');await page.waitForSelector('#cmNew');
+  await page.click('#lbSide [data-carte]');await page.click('#cmx [data-x="infos"]');await page.waitForSelector('#cmNew');
   const again=await ev(()=>({on:document.querySelector('#cmNew').checked,btn:document.querySelector('#scrim .foot .btn.primary').textContent}));
   if(!again.on||/12 photos/.test(again.btn))throw new Error('nouvelles seulement : '+JSON.stringify(again));
   await page.click('#scrim .foot .btn >> text=Éjecter');await page.waitForFunction(()=>!document.querySelector('#lbSide [data-carte]'),null,{timeout:8000});
   await ev(()=>{delete window.PRISM_DESKTOP;closeDialog()})});
+await test('explorateur de photos : vignettes, RAW + JPEG, visionneuse, zoom, import',async()=>{await fresh();
+  /* une carte simulée : des JPEG et des « RAW » qui rangent un aperçu JPEG après un en-tête TIFF, comme un NEF ou un ARW */
+  const jpg=[...fs.readFileSync(path.join(root,'..','tests','fixtures','portrait-astronaute.jpg'))];
+  await ev(jpg=>{const J=new Uint8Array(jpg),raw=new Uint8Array(64+J.length+4096);raw.set([0x49,0x49,42,0,8,0,0,0]);raw.set(J,64);
+    const t0=new Date(2026,11,1,10).getTime(),files=[];
+    for(let i=0;i<6;i++){files.push({p:`DCIM/100NIKON/DSC_000${i}.JPG`,s:J.length,m:t0+i*6e4,k:0});if(i<3)files.push({p:`DCIM/100NIKON/DSC_000${i}.NEF`,s:raw.length,m:t0+i*6e4,k:1})}
+    files.push({p:'DCIM/100NIKON/DSC_0009.NEF',s:raw.length,m:t0-864e5,k:1});
+    window.__cards=[{name:'NIKON_Z6',mount:'/Volumes/NIKON_Z6',free:30e9,total:64e9,fs:'exFAT',read_only:false}];window.__read=[];window.__plage=0;
+    /* chaque fichier a ses propres octets : la photothèque écarte les doublons */
+    const bytes=p=>{const b=/NEF$/.test(p)?raw:J,u=new Uint8Array(b.length+16);u.set(b);u.set(new TextEncoder().encode(p.slice(-16)),b.length);return u};
+    window.PRISM_DESKTOP={invoke:async(c,a)=>{if(c==='cartes_liste')return window.__cards;
+      if(c==='carte_details')return{volume:window.__cards[0],files,count:[6,4,0],bytes:[6*J.length,4*raw.length,0],other_files:0,other_bytes:0,trash_files:0,trash_bytes:0,dcim:true,partial:false};
+      if(c==='carte_plage'){window.__plage++;const b=bytes(a.path);return b.slice(a.start,a.start+a.len).buffer}
+      if(c==='carte_lire'){window.__read.push(a.path);return bytes(a.path).slice().buffer}throw new Error(c)}}},jpg);
+  await ev(()=>{PREF.set('explorateur',{hq:false});openLibrary()});await page.click('#lbSide [data-carte]');await page.waitForSelector('#cmx .cmx-t');
+  /* RAW + JPEG d'une même vue : une vignette ; le RAW seul garde la sienne */
+  const g=await ev(()=>({n:document.querySelectorAll('#cmx .cmx-t').length,pairs:document.querySelectorAll('#cmx .cmx-pair').length,groups:document.querySelectorAll('#cmx .cmx-grp').length,lib:!!document.querySelector('#library.cmx-on')}));
+  if(g.n!==7||g.pairs!==3||g.groups!==2||!g.lib)throw new Error('grille : '+JSON.stringify(g));
+  await page.waitForFunction(()=>document.querySelectorAll('#cmx .cmx-t img').length===7,null,{timeout:15000});
+  if(!(await ev(()=>window.__plage>0)))throw new Error('les aperçus des RAW ne passent pas par carte_plage');
+  /* filtre RAW, puis tout */
+  await page.click('#cmx [data-kind="raw"]');if(await ev(()=>document.querySelectorAll('#cmx .cmx-t').length)!==4)throw new Error('filtre RAW');
+  await page.click('#cmx [data-kind="all"]');
+  /* visionneuse : ouverture, flèche, 100 %, Échap ferme la visionneuse et pas la photothèque */
+  await page.dblclick('#cmx .cmx-t >> nth=0');await page.waitForSelector('#cmxView .cmxv-pic img[src]');await page.waitForTimeout(300);
+  const n0=await ev(()=>document.querySelector('#cmxView .cmxv-name small').textContent);
+  await page.keyboard.press('ArrowRight');await page.waitForTimeout(200);
+  const n1=await ev(()=>document.querySelector('#cmxView .cmxv-name small').textContent);if(n0===n1||!/^2 \//.test(n1))throw new Error('flèche : '+n0+' → '+n1);
+  await page.waitForFunction(()=>/%/.test(document.querySelector('#cmxView .cmxv-z').textContent),null,{timeout:8000});
+  await page.keyboard.press('1');await page.waitForTimeout(100);const z=await ev(()=>document.querySelector('#cmxView .cmxv-z').textContent);if(z.trim()!=='100 %')throw new Error('taille réelle : '+z);
+  await page.keyboard.press('s');await page.keyboard.press('Escape');await page.waitForTimeout(150);
+  const after=await ev(()=>({view:!!document.querySelector('#cmxView'),lib:LIB.open,cmx:!!document.querySelector('#cmx'),sel:document.querySelectorAll('#cmx .cmx-t.sel').length}));
+  /* le double-clic a choisi la première, S la deuxième */
+  if(after.view||!after.lib||!after.cmx||after.sel!==2)throw new Error('Échap : '+JSON.stringify(after));
+  /* import : les deux choisies, puis une paire RAW + JPEG (le RAW seul, par défaut) */
+  await page.click('#cmx [data-x="import"]');
+  await page.waitForFunction(()=>LIB.items.length>=2&&!document.querySelector('#busy:not([hidden])'),null,{timeout:30000});await page.waitForTimeout(500);
+  if(!(await ev(()=>LIB.open)))await ev(()=>openLibrary());
+  await page.click('#cmx .cmx-t:has(.cmx-pair) >> nth=0');await ev(()=>{window.__read=[];/* le faux RAW ne se décode pas : seul compte le fichier lu */window.__imp=importToLibrary;importToLibrary=async()=>{}});await page.click('#cmx [data-x="import"]');
+  await page.waitForFunction(()=>window.__read.length&&!document.querySelector('#busy:not([hidden])'),null,{timeout:30000});await page.waitForTimeout(500);
+  const imp=await ev(()=>{importToLibrary=window.__imp;return window.__read});if(imp.join()!=='DCIM/100NIKON/DSC_0002.NEF')throw new Error('import : '+JSON.stringify(imp));
+  /* réglages : noms masqués, gardés */
+  if(!(await ev(()=>LIB.open)))await ev(()=>openLibrary());
+  await page.click('#cmx [data-x="prefs"]');await page.click('#cmxPrefs [data-p="names"]');
+  if(!(await ev(()=>document.querySelector('#cmx').classList.contains('nonames')&&PREF.get('explorateur').names===false)))throw new Error('réglage des noms');
+  await page.keyboard.press('Escape');await ev(()=>PREF.set('explorateur',{}));
+  /* Échap dans la grille quitte l'explorateur, la photothèque reste */
+  await page.focus('#cmx .cmx-grid');await page.keyboard.press('Escape');await page.keyboard.press('Escape');await page.waitForTimeout(100);
+  const out=await ev(()=>({cmx:!!document.querySelector('#cmx'),lib:LIB.open}));if(out.cmx||!out.lib)throw new Error('sortie : '+JSON.stringify(out));
+  await ev(()=>{delete window.PRISM_DESKTOP;closeLibrary()})});
+await test('explorateur de photos : un dossier choisi dans le navigateur',async()=>{await fresh();
+  const dir=fs.mkdtempSync(path.join((await import('node:os')).tmpdir(),'prism-dossier-'));fs.mkdirSync(path.join(dir,'DCIM'));
+  for(const n of['A.JPG','B.JPG'])fs.copyFileSync(path.join(root,'..','tests','fixtures','portrait-astronaute.jpg'),path.join(dir,'DCIM',n));fs.writeFileSync(path.join(dir,'notes.txt'),'x');
+  await ev(()=>{window.showDirectoryPicker=undefined;openLibrary()});await page.waitForSelector('#lbSide [data-cmx-pick]');
+  const [ch]=await Promise.all([page.waitForEvent('filechooser'),page.click('#lbSide [data-cmx-pick]')]);await ch.setFiles(dir);
+  await page.waitForSelector('#cmx .cmx-t');await page.waitForFunction(()=>document.querySelectorAll('#cmx .cmx-t img').length===2,null,{timeout:15000});
+  const t=await ev(()=>document.querySelector('#cmx .cmx-id b').textContent);if(!t.startsWith('prism-dossier-'))throw new Error('titre : '+t);
+  fs.rmSync(dir,{recursive:true,force:true});await ev(()=>closeLibrary())});
 console.log(results.map(r=>`${r[1]==='ok'?'✓':'✗'} ${r[0]} (${r[2]} ms)${r[3]?'\n    '+r[3].replace(/\n/g,'\n    '):''}`).join('\n'));
 await browser.close();server.close();
 const failed=results.filter(r=>r[1]!=='ok').length;console.log(failed?`${failed} échec(s) sur ${results.length}`:`${results.length} tests réussis`);process.exit(failed?1:0);

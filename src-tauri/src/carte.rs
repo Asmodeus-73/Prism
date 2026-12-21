@@ -280,18 +280,47 @@ pub async fn carte_details(mount: String) -> Result<Details, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// The bytes of one photo of a card, for the import into the library.
+/// A photo or RAW file of a plugged card, by its path from the root of the card; nothing else can be reached.
+fn card_photo(mount: &str, path: &str) -> Result<PathBuf, String> {
+    let v = plugged(mount)?;
+    let root = std::fs::canonicalize(&v.mount).map_err(|e| e.to_string())?;
+    let file = std::fs::canonicalize(root.join(path)).map_err(|e| e.to_string())?;
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if !file.starts_with(&root) || !matches!(kind_of(&name), Some(0 | 1)) {
+        return Err("Fichier hors de la carte".to_string());
+    }
+    Ok(file)
+}
+
+/// The bytes of one photo of a card, for the import into the library and the viewer.
 #[tauri::command]
 pub async fn carte_lire(mount: String, path: String) -> Result<tauri::ipc::Response, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let v = plugged(&mount)?;
-        let root = std::fs::canonicalize(&v.mount).map_err(|e| e.to_string())?;
-        let file = std::fs::canonicalize(root.join(&path)).map_err(|e| e.to_string())?;
-        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if !file.starts_with(&root) || !matches!(kind_of(&name), Some(0 | 1)) {
-            return Err("Fichier hors de la carte".to_string());
-        }
+        let file = card_photo(&mount, &path)?;
         std::fs::read(&file).map(tauri::ipc::Response::new).map_err(|e| format!("Lecture impossible : {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Largest slice read at once: the explorer reads the head of a file for its preview and its EXIF.
+const MAX_SLICE: u64 = 16 << 20;
+
+fn read_slice(file: &Path, start: u64, len: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(file)?;
+    f.seek(SeekFrom::Start(start))?;
+    let mut buf = Vec::with_capacity(len.min(MAX_SLICE) as usize);
+    f.take(len.min(MAX_SLICE)).read_to_end(&mut buf)?;
+    Ok(buf)
+}
+
+/// Part of a photo of a card (from `start`, `len` bytes at most): previews embedded in the RAW or JPEG, EXIF.
+#[tauri::command]
+pub async fn carte_plage(mount: String, path: String, start: u64, len: u64) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = card_photo(&mount, &path)?;
+        read_slice(&file, start, len).map(tauri::ipc::Response::new).map_err(|e| format!("Lecture impossible : {e}"))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -400,6 +429,16 @@ mod tests {
         assert_eq!((c.trash_files, c.trash_bytes), (1, 4));
         assert!(c.files.iter().any(|f| f.p == "DCIM/100MSDCF/DSC00001.ARW" && f.k == 1));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn slices_stop_at_the_end() {
+        let f = std::env::temp_dir().join(format!("prism-carte-plage-{}.jpg", std::process::id()));
+        std::fs::write(&f, b"0123456789").unwrap();
+        assert_eq!(read_slice(&f, 2, 3).unwrap(), b"234");
+        assert_eq!(read_slice(&f, 8, 100).unwrap(), b"89");
+        assert!(read_slice(&f, 20, 4).unwrap().is_empty());
+        std::fs::remove_file(&f).unwrap();
     }
 
     #[test]
