@@ -20,6 +20,9 @@ function cardsIllustration(){const L=en()?['Memory cards','Catalogue','All photo
   return `<div class="nw-ill nw-cartes" aria-hidden="true"><div class="nw-side"><b>${L[0]}</b><span class="nw-cd">EOS_DIGITAL<small>${L[4]}</small><i></i></span><b>${L[1]}</b><span>${L[2]}</span><span>${L[3]}</span></div>
     <div class="nw-grid">${'<i></i>'.repeat(8)}</div></div>`}
 const NEWS=[
+  {v:'1.0.5',items:[
+    {t:'Explorateur de photos',d:en()?'Click a memory card in the library to browse it without importing: thumbnails read from the RAW files, days and folders, a viewer with zoom, 100%, filmstrip, shooting details and histogram. In a browser, “Browse a folder…” opens a card or any folder. The settings button changes the grid and the viewer.':'Un clic sur une carte mémoire, dans la photothèque, la parcourt sans rien importer : vignettes tirées des RAW, jours et dossiers, visionneuse avec zoom, 100 %, pellicule, infos de prise de vue et histogramme. Dans le navigateur, « Parcourir un dossier… » ouvre une carte ou un dossier. Le bouton des réglages change la grille et la visionneuse.',
+      video:'explorateur'}]},
   {v:'1.0.4',items:[
     {t:'Manette de jeu',d:'Une manette Xbox, PlayStation ou Switch Pro pilote Prism. Le stick gauche déplace un pointeur, A clique. A maintenu peint ou glisse un curseur ; LB et RB changent d’outil.',
       video:'manette',act:{label:'Voir les boutons',fn:()=>window.gamepadDialog&&gamepadDialog()}},

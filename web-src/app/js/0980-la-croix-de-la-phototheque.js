@@ -11,7 +11,9 @@ const closeInfo=async()=>{const a=document.activeElement;if(a&&a.closest&&a.clos
 const _rli=renderLibInfo;renderLibInfo=function(){const r=_rli.apply(this,arguments);const x=$('#lbX');if(x){x.title=T;x.setAttribute('aria-label',T)}return r};
 document.addEventListener('click',e=>{const x=e.target.closest&&e.target.closest('#lbX');if(!x||!info())return;e.preventDefault();e.stopPropagation();closeInfo()},true);
 document.addEventListener('keydown',e=>{if(e.key!=='Escape'||!LIB.open||!$('#library'))return;
-  if(document.querySelector('#scrim,.menu'))return;
+  if(document.querySelector('#scrim,.menu,#cmxView,#cmxPrefs'))return;
+  /* l'explorateur de photos (1197) se ferme avant la photothèque */
+  const X=window.PrismExplorer;if(X&&X.active()){if(!(e.target.closest&&e.target.closest('#cmx'))){e.preventDefault();e.stopPropagation();X.close()}return}
   const t=e.target;if(LIB.q&&(!info()||t&&t.id==='lbQ'))return;
   if(t&&t.closest&&t.closest('#lbInfo input,#lbInfo textarea'))return;
   e.preventDefault();e.stopPropagation();

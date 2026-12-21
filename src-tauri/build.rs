@@ -60,6 +60,7 @@ const COMMANDS: &[&str] = &[
     "cartes_liste",
     "carte_details",
     "carte_lire",
+    "carte_plage",
     "carte_ouvrir",
     "carte_ejecter",
 ];

@@ -51,6 +51,7 @@
     "allow-cartes-liste",
     "allow-carte-details",
     "allow-carte-lire",
+    "allow-carte-plage",
     "allow-carte-ouvrir",
     "allow-carte-ejecter"
   ]
